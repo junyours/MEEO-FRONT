@@ -2,9 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
 import {
   Alert,
+  Avatar,
   Button,
   Empty,
   Input,
+  DatePicker,
+  Modal,
   Progress,
   Radio,
   Select,
@@ -16,11 +19,13 @@ import {
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
+  EyeOutlined,
   FileTextOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
   ShopOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import api from "../Api";
 import "./AdminOtherPaymentReport.css";
@@ -69,6 +74,8 @@ const AdminOtherPaymentReport = () => {
   const [payerType, setPayerType] = useState("all");
   const [paymentType, setPaymentType] = useState("all");
   const [paymentStatus, setPaymentStatus] = useState("all");
+  const [selectedPayer, setSelectedPayer] = useState(null);
+  const [detailDateRange, setDetailDateRange] = useState(null);
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
@@ -133,39 +140,126 @@ const AdminOtherPaymentReport = () => {
     });
   }, [payerType, paymentStatus, paymentType, payments, searchText]);
 
+  const groupedPayments = useMemo(() => {
+    const groups = new Map();
+    filteredPayments.forEach((payment) => {
+      const payerName = String(payment.payer_name || "").trim();
+      const groupKey = payerName
+        ? payerName.toLocaleLowerCase()
+        : `unnamed|${payment.id}`;
+      const group = groups.get(groupKey) || {
+        id: groupKey,
+        payer_name: payerName || "Name not recorded",
+        payer_type: payment.payer_type,
+        payments: [],
+        amount: 0,
+      };
+      if (group.payer_type !== payment.payer_type) {
+        group.payer_type = "Multiple payer types";
+      }
+      group.payments.push(payment);
+      group.amount += Number(payment.amount || 0);
+      groups.set(groupKey, group);
+    });
+    return Array.from(groups.values());
+  }, [filteredPayments]);
+
+  const selectedPayerPayments = useMemo(() => {
+    if (!selectedPayer) return [];
+    const [startDate, endDate] = detailDateRange || [];
+    return selectedPayer.payments.filter((payment) => {
+      const paymentDate = dayjs(payment.payment_date);
+      if (startDate && paymentDate.isBefore(startDate, "day")) return false;
+      if (endDate && paymentDate.isAfter(endDate, "day")) return false;
+      return true;
+    });
+  }, [detailDateRange, selectedPayer]);
+  const selectedPayerTotal = selectedPayerPayments.reduce(
+    (total, payment) => total + Number(payment.amount || 0),
+    0,
+  );
+  const hasDetailDateRange = Boolean(detailDateRange?.[0] || detailDateRange?.[1]);
+
   const columns = [
     {
       title: "PAYER",
       dataIndex: "payer_name",
       key: "payer",
       fixed: "left",
-      width: 200,
-      render: (name, payment) => (
+      width: 240,
+      render: (name, payer) => (
         <div className="vendor-payment-report-vendor">
-          <Text strong>{name || "Name not recorded"}</Text>
-          <Text type="secondary">{payerTypes.find((type) => type.value === payment.payer_type)?.label || payment.payer_type}</Text>
+          <Avatar className="vendor-payment-report-payer-avatar" icon={<UserOutlined />} />
+          <div className="vendor-payment-report-payer-info">
+            <Text strong>{name || "Name not recorded"}</Text>
+            <Text type="secondary">{payerTypes.find((type) => type.value === payer.payer_type)?.label || payer.payer_type}</Text>
+          </div>
         </div>
       ),
     },
     {
+      title: "PAYMENTS",
+      dataIndex: "payments",
+      key: "payments",
+      width: 130,
+      render: (payerPayments) => (
+        <span className="vendor-payment-report-payment-count">
+          <FileTextOutlined />
+          {payerPayments.length} {payerPayments.length === 1 ? "payment" : "payments"}
+        </span>
+      ),
+    },
+    {
+      title: "TOTAL AMOUNT",
+      dataIndex: "amount",
+      key: "amount",
+      width: 160,
+      render: (amount) => <strong className="vendor-payment-report-total">{formatCurrency(amount)}</strong>,
+    },
+    {
+      title: "DETAILS",
+      key: "details",
+      width: 130,
+      render: (_, payer) => (
+        <Button
+          className="vendor-payment-report-details-button"
+          icon={<EyeOutlined />}
+          onClick={() => {
+            setDetailDateRange(null);
+            setSelectedPayer(payer);
+          }}
+        >
+          View details
+        </Button>
+      ),
+    },
+  ];
+
+  const detailColumns = [
+    {
       title: "PAYMENT CATEGORY",
       dataIndex: "payment_type",
       key: "payment_type",
-      width: 175,
-      render: (type) => paymentTypes.find((item) => item.value === type)?.label || type,
+      width: 160,
+      render: (type) => (
+        <span className="vendor-payment-report-category">
+          <span aria-hidden="true">{paymentTypePresentation[type]?.icon || <FileTextOutlined />}</span>
+          {paymentTypes.find((item) => item.value === type)?.label || type}
+        </span>
+      ),
     },
     {
       title: "AMOUNT",
       dataIndex: "amount",
       key: "amount",
-      width: 140,
-      render: (amount) => <strong>{formatCurrency(amount)}</strong>,
+      width: 130,
+      render: (amount) => <strong className="vendor-payment-report-detail-amount">{formatCurrency(amount)}</strong>,
     },
     {
       title: "OR NUMBER",
       dataIndex: "or_number",
       key: "or_number",
-      width: 150,
+      width: 140,
       render: (orNumber) => orNumber || "—",
     },
     {
@@ -278,7 +372,7 @@ const AdminOtherPaymentReport = () => {
               </Text>
             </div>
             <span className="vendor-payment-report-result-count">
-              <strong>{filteredPayments.length}</strong> {filteredPayments.length === 1 ? "payment" : "payments"} shown
+              <strong>{groupedPayments.length}</strong> {groupedPayments.length === 1 ? "payer" : "payers"} shown
             </span>
           </div>
 
@@ -333,9 +427,9 @@ const AdminOtherPaymentReport = () => {
             className="vendor-payment-report-table"
             rowKey="id"
             columns={columns}
-            dataSource={filteredPayments}
+            dataSource={groupedPayments}
             pagination={{ pageSize: 12, showSizeChanger: false, hideOnSinglePage: true }}
-            scroll={{ x: 920 }}
+            scroll={{ x: 660 }}
             locale={{
               emptyText: (
                 <Empty
@@ -347,6 +441,89 @@ const AdminOtherPaymentReport = () => {
           />
         </section>
       </Spin>
+
+      <Modal
+        className="vendor-payment-report-detail-modal"
+        title={selectedPayer && (
+          <div className="vendor-payment-report-modal-title">
+            <Avatar icon={<UserOutlined />} />
+            <div>
+              <strong>{selectedPayer.payer_name || "Payer"}</strong>
+              <span>Payment history</span>
+            </div>
+          </div>
+        )}
+        open={Boolean(selectedPayer)}
+        onCancel={() => {
+          setSelectedPayer(null);
+          setDetailDateRange(null);
+        }}
+        footer={
+          <Button
+            onClick={() => {
+              setSelectedPayer(null);
+              setDetailDateRange(null);
+            }}
+          >
+            Close
+          </Button>
+        }
+        width={900}
+        destroyOnClose
+      >
+        {selectedPayer && (
+          <>
+            <div className="vendor-payment-report-modal-summary">
+              <div className="vendor-payment-report-modal-payer-type">
+                {payerTypes.find((type) => type.value === selectedPayer.payer_type)?.label || selectedPayer.payer_type}
+                {" · "}{hasDetailDateRange ? "Filtered by selected payment dates" : `All matching transactions for ${year}`}
+              </div>
+              <div className="vendor-payment-report-modal-stat">
+                <span>PAYMENTS</span>
+                <strong>{selectedPayerPayments.length}</strong>
+              </div>
+              <div className="vendor-payment-report-modal-stat vendor-payment-report-modal-stat-total">
+                <span>{hasDetailDateRange ? "TOTAL IN RANGE" : "COMBINED TOTAL"}</span>
+                <strong>{formatCurrency(selectedPayerTotal)}</strong>
+              </div>
+            </div>
+            <div className="admin-other-payment-detail-toolbar">
+              <div>
+                <strong>Payment history</strong>
+                <span>Filter this payer’s transactions by payment date in {year}.</span>
+              </div>
+              <label className="admin-other-payment-date-range">
+                <span>Date range</span>
+                <DatePicker.RangePicker
+                  allowClear
+                  value={detailDateRange}
+                  format="MMM D, YYYY"
+                  placeholder={["Start date", "End date"]}
+                  disabledDate={(date) => date && date.year() !== year}
+                  onChange={setDetailDateRange}
+                />
+              </label>
+            </div>
+            <Table
+              className="vendor-payment-report-table vendor-payment-report-detail-table"
+              rowKey="id"
+              columns={detailColumns}
+              dataSource={selectedPayerPayments}
+              pagination={{ pageSize: 8, showSizeChanger: false, hideOnSinglePage: true }}
+              scroll={{ x: 685 }}
+              size="small"
+              locale={{
+                emptyText: (
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description="No transactions found in the selected date range."
+                  />
+                ),
+              }}
+            />
+          </>
+        )}
+      </Modal>
     </div>
   );
 };

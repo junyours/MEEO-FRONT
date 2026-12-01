@@ -44,6 +44,7 @@ import StaffAnimalManagement from "./StaffAnimalManagement";
 import StaffVendorOtherPayments from "./StaffVendorOtherPayments";
 import StaffVendorOtherPaymentReport from "./StaffVendorOtherPaymentReport";
 import StaffOtherPaymentReport from "./StaffOtherPaymentReport";
+import StaffWharfPayments from "./StaffWharfPayments";
 import Footer from "../Auth/Footer";
 import "./StaffDashboard.css";
 
@@ -105,6 +106,7 @@ const screenLabels = {
   "vendor-payment-calendar": "Payment Schedule",
   "vendor-payment": "Payment Settlement",
   "vendor-other-payments": "Other Payments & Sales",
+  "wharf-payments": "Wharf Payments",
   "vendor-other-payment-report": "Vendor Payment Status",
   "walk-in-driver-payment-report": "Walk-in & Driver Payment Report",
   "payment-management": "Payment Management",
@@ -280,6 +282,7 @@ const StaffDashboard = () => {
       case "vendor-payment-calendar": return <VendorPaymentCalendar />;
       case "vendor-payment": return <VendorPaymentManagement />;
       case "vendor-other-payments": return <StaffVendorOtherPayments />;
+      case "wharf-payments": return <StaffWharfPayments />;
       case "vendor-other-payment-report": return <StaffVendorOtherPaymentReport />;
       case "walk-in-driver-payment-report": return <StaffOtherPaymentReport />;
       case "payment-management": return <PaymentManagement />;

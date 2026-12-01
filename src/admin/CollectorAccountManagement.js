@@ -15,6 +15,7 @@ import {
   Typography,
 } from 'antd';
 import {
+  EditOutlined,
   KeyOutlined,
   MailOutlined,
   PlusOutlined,
@@ -40,10 +41,14 @@ const CollectorAccountManagement = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingRole, setSavingRole] = useState(false);
   const [resettingAccountId, setResettingAccountId] = useState(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [editingAccount, setEditingAccount] = useState(null);
   const [searchText, setSearchText] = useState('');
   const [form] = Form.useForm();
+  const [roleForm] = Form.useForm();
 
   const fetchAccounts = useCallback(async (showLoading = true) => {
     if (showLoading) {
@@ -131,6 +136,59 @@ const CollectorAccountManagement = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleUpdateRole = async (values) => {
+    if (!editingAccount) {
+      return;
+    }
+
+    setSavingRole(true);
+
+    try {
+      const response = await api.put(
+        `/admin/collector-accounts/${editingAccount.id}/role`,
+        { role: values.role }
+      );
+
+      message.success(
+        response.data?.message || 'Account role updated successfully.'
+      );
+
+      setAccounts((currentAccounts) =>
+        currentAccounts.map((account) =>
+          account.id === editingAccount.id
+            ? { ...account, role: response.data?.user?.role || values.role }
+            : account
+        )
+      );
+      handleCloseRoleModal();
+    } catch (error) {
+      const validationErrors = error.response?.data?.errors;
+      const firstError = validationErrors
+        ? Object.values(validationErrors).flat().find(Boolean)
+        : null;
+
+      message.error(
+        firstError ||
+        error.response?.data?.message ||
+        'Failed to update the account role.'
+      );
+    } finally {
+      setSavingRole(false);
+    }
+  };
+
+  const handleOpenRoleModal = (account) => {
+    setEditingAccount(account);
+    roleForm.setFieldsValue({ role: account.role });
+    setRoleModalOpen(true);
+  };
+
+  const handleCloseRoleModal = () => {
+    setRoleModalOpen(false);
+    setEditingAccount(null);
+    roleForm.resetFields();
   };
 
   const handleReset = async (account) => {
@@ -235,34 +293,43 @@ const CollectorAccountManagement = () => {
       key: 'actions',
       align: 'right',
       render: (_, account) => (
-        <Popconfirm
-          title="Reset this account to the default password?"
-          description={
-            <>
-              <div>
-                The password for <strong>{account.username}</strong> will be
-                changed back to the default password.
-              </div>
-              <div style={{ marginTop: 6 }}>
-                Default password: <strong>p@ssword123</strong>
-              </div>
-              <div style={{ marginTop: 6 }}>
-                Existing sessions will be signed out.
-              </div>
-            </>
-          }
-          okText="Reset password"
-          cancelText="Cancel"
-          onConfirm={() => handleReset(account)}
-        >
+        <Space>
           <Button
-            icon={<KeyOutlined />}
-            loading={resettingAccountId === account.id}
-            disabled={account.is_default_password}
+            icon={<EditOutlined />}
+            onClick={() => handleOpenRoleModal(account)}
           >
-            Reset to default
+            Edit role
           </Button>
-        </Popconfirm>
+
+          <Popconfirm
+            title="Reset this account to the default password?"
+            description={
+              <>
+                <div>
+                  The password for <strong>{account.username}</strong> will be
+                  changed back to the default password.
+                </div>
+                <div style={{ marginTop: 6 }}>
+                  Default password: <strong>p@ssword123</strong>
+                </div>
+                <div style={{ marginTop: 6 }}>
+                  Existing sessions will be signed out.
+                </div>
+              </>
+            }
+            okText="Reset password"
+            cancelText="Cancel"
+            onConfirm={() => handleReset(account)}
+          >
+            <Button
+              icon={<KeyOutlined />}
+              loading={resettingAccountId === account.id}
+              disabled={account.is_default_password}
+            >
+              Reset to default
+            </Button>
+          </Popconfirm>
+        </Space>
       ),
     },
   ];
@@ -454,6 +521,44 @@ const CollectorAccountManagement = () => {
               <strong> p@ssword123</strong>
             </Text>
           </div>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={`Edit role${editingAccount ? `: ${editingAccount.username}` : ''}`}
+        open={roleModalOpen}
+        onCancel={handleCloseRoleModal}
+        onOk={() => roleForm.submit()}
+        okText="Save role"
+        confirmLoading={savingRole}
+        destroyOnClose
+      >
+        <Form
+          form={roleForm}
+          layout="vertical"
+          onFinish={handleUpdateRole}
+        >
+          <Form.Item
+            name="role"
+            label="Account role"
+            rules={[
+              {
+                required: true,
+                message: 'Choose an account role.',
+              },
+            ]}
+          >
+            <Select
+              options={[
+                { value: 'collector', label: 'Collector' },
+                { value: 'staff', label: 'Staff' },
+                {
+                  value: 'Slaughter_Collector',
+                  label: 'Slaughter Collector',
+                },
+              ]}
+            />
+          </Form.Item>
         </Form>
       </Modal>
     </main>

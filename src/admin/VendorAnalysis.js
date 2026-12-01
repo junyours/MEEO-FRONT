@@ -176,12 +176,20 @@ const MonthlyPaymentAnalysisTable = ({ paymentDetails, formatCurrency, onOrNumbe
           }
         },
         {
-          title: 'AMOUNT',
+          title: 'RENT PAID',
           dataIndex: ['monthData', month, 'amount'],
           key: `${month}_amount`,
           width: 120,
           align: 'right',
           render: (text) => text ? <Text strong>{formatCurrency(text)}</Text> : <Text type="secondary">-</Text>
+        },
+        {
+          title: 'ELECTRICITY PAID',
+          dataIndex: ['monthData', month, 'electricity_amount'],
+          key: `${month}_electricity`,
+          width: 130,
+          align: 'right',
+          render: (value) => value ? <Text strong>{formatCurrency(value)}</Text> : <Text type="secondary">-</Text>
         }
       ]
     });
@@ -193,7 +201,7 @@ const MonthlyPaymentAnalysisTable = ({ paymentDetails, formatCurrency, onOrNumbe
   
   // Initialize monthly totals
   months.forEach(month => {
-    monthlyTotals[month] = 0;
+    monthlyTotals[month] = { rent: 0, electricity: 0 };
   });
   
   for (let i = 1; i <= 31; i++) {
@@ -230,10 +238,11 @@ const MonthlyPaymentAnalysisTable = ({ paymentDetails, formatCurrency, onOrNumbe
       if (dayPayment) {
         monthData[month] = {
           or_no: dayPayment.or_no,
-          amount: dayPayment.amount
+          amount: dayPayment.amount,
+          electricity_amount: dayPayment.electricity_amount
         };
-        // Add to monthly total
-        monthlyTotals[month] += dayPayment.amount;
+        monthlyTotals[month].rent += Number(dayPayment.amount) || 0;
+        monthlyTotals[month].electricity += Number(dayPayment.electricity_amount) || 0;
       }
     });
     
@@ -250,7 +259,8 @@ const MonthlyPaymentAnalysisTable = ({ paymentDetails, formatCurrency, onOrNumbe
   months.forEach(month => {
     totalRow.monthData[month] = {
       or_no: '-',
-      amount: monthlyTotals[month]
+      amount: monthlyTotals[month].rent,
+      electricity_amount: monthlyTotals[month].electricity
     };
   });
   dataSource.push(totalRow);
@@ -262,7 +272,7 @@ const MonthlyPaymentAnalysisTable = ({ paymentDetails, formatCurrency, onOrNumbe
         dataSource={dataSource}
         loading={loading}
         pagination={false}
-        scroll={{ x: 2800 }}
+        scroll={{ x: 3600 }}
         size="small"
         bordered
         rowClassName={(record) => record.key === 'total' ? 'total-row' : ''}
@@ -964,7 +974,7 @@ const VendorAnalysis = () => {
       
       // Initialize monthly totals
       months.forEach(month => {
-        monthlyTotals[month] = 0;
+        monthlyTotals[month] = { rent: 0, electricity: 0 };
       });
       
       for (let i = 1; i <= 31; i++) {
@@ -974,6 +984,7 @@ const VendorAnalysis = () => {
           const monthPayments = vendorData.monthly_payment_details?.[month]?.payments;
           let orNo = '-';
           let amount = '-';
+          let electricityAmount = '-';
           
           if (monthPayments) {
             // Handle both array and object structures
@@ -1000,13 +1011,14 @@ const VendorAnalysis = () => {
               const dayPayment = dayPayments[0];
               orNo = dayPayment.or_no || '-';
               amount = formatCurrencyForPDF(dayPayment.amount || 0);
+              electricityAmount = formatCurrencyForPDF(dayPayment.electricity_amount || 0);
               
-              // Add to monthly total
-              monthlyTotals[month] += dayPayment.amount || 0;
+              monthlyTotals[month].rent += Number(dayPayment.amount) || 0;
+              monthlyTotals[month].electricity += Number(dayPayment.electricity_amount) || 0;
             }
           }
           
-          row.push(orNo, amount);
+          row.push(orNo, amount, electricityAmount);
         });
         
         tableData.push(row);
@@ -1015,27 +1027,31 @@ const VendorAnalysis = () => {
       // Add total row
       const totalRow = ['TOTAL'];
       months.forEach(month => {
-        totalRow.push('-', formatCurrencyForPDF(monthlyTotals[month]));
+        totalRow.push(
+          '-',
+          formatCurrencyForPDF(monthlyTotals[month].rent),
+          formatCurrencyForPDF(monthlyTotals[month].electricity)
+        );
       });
       tableData.push(totalRow);
       
-      // Define column widths (25 columns total: 1 NO. + 12 months × 2 columns)
+      // Define column widths (37 columns total: 1 NO. + 12 months × 3 columns)
       // Calculate available width and distribute evenly
       const availableWidth = pageWidth - (margin * 2);
       const columnWidths = [12]; // NO. column - smaller
       for (let i = 0; i < 12; i++) {
-        columnWidths.push(14, 16); // OR No. and Amount columns - smaller to fit
+        columnWidths.push(11, 10, 11);
       }
       
       // Create two-level headers
       const monthHeaders = ['NO.'];
       months.forEach(month => {
-        monthHeaders.push(month, month); // Each month spans two columns
+        monthHeaders.push(month, month, month);
       });
       
       const subHeaders = ['NO.'];
       months.forEach(month => {
-        subHeaders.push('OR NO.', 'AMOUNT');
+        subHeaders.push('OR NO.', 'RENT', 'ELECTRICITY');
       });
       
       // Create the table with two-level headers
@@ -1073,21 +1089,20 @@ const VendorAnalysis = () => {
                 data.cell.styles.textColor = [0, 0, 0]; // Black text
               } else {
                 // Month headers - merge horizontally into one cell, center, no background, black text
-                const monthIndex = Math.floor((data.column.index - 1) / 2);
-                if ((data.column.index - 1) % 2 === 0) {
-                  data.cell.colSpan = 2;
+                if ((data.column.index - 1) % 3 === 0) {
+                  data.cell.colSpan = 3;
                   data.cell.styles.halign = 'center';
                   data.cell.styles.valign = 'middle';
                   data.cell.styles.fillColor = [255, 255, 255]; // White background (no color)
                   data.cell.styles.textColor = [0, 0, 0]; // Black text
                 } else {
-                  // Hide the second cell of each month pair
+                  // Hide the month cells covered by the merged header
                   data.cell.styles.fillColor = [255, 255, 255];
                   data.cell.styles.textColor = [255, 255, 255];
                 }
               }
             } else if (data.row.index === 1) {
-              // Second row of header (OR NO., AMOUNT)
+              // Second row of header (OR number, rent, and electricity)
               if (data.column.index === 0) {
                 // Hide the NO. cell in second row as it's merged with first row
                 data.cell.styles.fillColor = [255, 255, 255];
@@ -1115,7 +1130,7 @@ const VendorAnalysis = () => {
           if (index === 0) {
             // NO. column - center aligned
             acc[index] = { cellWidth: width, halign: 'center', valign: 'middle' };
-          } else if (index % 2 === 1) {
+          } else if ((index - 1) % 3 === 0) {
             // OR NO. columns - center aligned
             acc[index] = { cellWidth: width, halign: 'center', valign: 'middle' };
           } else {
@@ -1254,6 +1269,7 @@ const VendorAnalysis = () => {
         month: item.month,
         monthly_rate: formatCurrencyForPDF(item.monthly_rate),
         payment: formatCurrencyForPDF(item.payment),
+        electricity_paid: formatCurrencyForPDF(item.electricity_paid || 0),
         balance: formatCurrencyForPDF(item.balance),
         deposit: formatCurrencyForPDF(item.deposit)
       }));
@@ -1263,6 +1279,7 @@ const VendorAnalysis = () => {
         month: 'Total',
         monthly_rate: formatCurrencyForPDF(vendorData.monthly_breakdown.reduce((sum, item) => sum + item.monthly_rate, 0)),
         payment: formatCurrencyForPDF(vendorData.yearly_totals.total_payments),
+        electricity_paid: formatCurrencyForPDF(vendorData.yearly_totals.total_electricity_paid || 0),
         balance: formatCurrencyForPDF(vendorData.yearly_totals.total_balance),
         deposit: formatCurrencyForPDF(vendorData.monthly_breakdown.reduce((sum, item) => sum + item.deposit, 0))
       });
@@ -1273,11 +1290,12 @@ const VendorAnalysis = () => {
       doc.text('Monthly Payment Analysis', pageWidth / 2, stallTableY + 15, { align: 'center' });
       
       autoTable(doc, {
-        head: [['Month', 'Monthly Rate', 'Payment', 'Balance', 'Deposit']],
+        head: [['Month', 'Monthly Rate', 'Rent Paid', 'Electricity Paid', 'Balance', 'Deposit']],
         body: monthlyData.map((row, index) => [
           row.month,
           row.monthly_rate,
           row.payment,
+          row.electricity_paid,
           row.balance,
           row.deposit
         ]),
@@ -1295,11 +1313,12 @@ const VendorAnalysis = () => {
           halign: 'center'
         },
         columnStyles: {
-          0: { cellWidth: 30, halign: 'center' },
-          1: { cellWidth: 35, halign: 'center' },
-          2: { cellWidth: 35, halign: 'center' },
-          3: { cellWidth: 35, halign: 'center' },
-          4: { cellWidth: 35, halign: 'center' }
+          0: { cellWidth: 25, halign: 'center' },
+          1: { cellWidth: 28, halign: 'center' },
+          2: { cellWidth: 30, halign: 'center' },
+          3: { cellWidth: 32, halign: 'center' },
+          4: { cellWidth: 28, halign: 'center' },
+          5: { cellWidth: 25, halign: 'center' }
         },
         didParseCell: function(data) {
           // Style total row
@@ -1555,7 +1574,7 @@ const VendorAnalysis = () => {
       )
     },
     {
-      title: 'Payment',
+      title: 'Rent Paid',
       dataIndex: 'payment',
       key: 'payment',
       align: 'right',
@@ -1613,6 +1632,18 @@ const VendorAnalysis = () => {
           </div>
         );
       }
+    },
+    {
+      title: 'Electricity Paid',
+      dataIndex: 'electricity_paid',
+      key: 'electricity_paid',
+      align: 'right',
+      width: 150,
+      render: (value) => (
+        <Text strong type={value > 0 ? 'success' : 'secondary'}>
+          {formatCurrency(value || 0)}
+        </Text>
+      )
     },
     {
       title: 'Balance',
@@ -1847,7 +1878,7 @@ const VendorAnalysis = () => {
                   columns={monthlyColumns}
                   dataSource={vendorData.monthly_breakdown}
                   pagination={false}
-                  scroll={{ x: 700 }}
+                  scroll={{ x: 900 }}
                   summary={() => (
                     <Table.Summary.Row>
                       <Table.Summary.Cell index={0}>
@@ -1864,11 +1895,16 @@ const VendorAnalysis = () => {
                         </Text>
                       </Table.Summary.Cell>
                       <Table.Summary.Cell index={3} align="right">
+                        <Text strong type="success">
+                          {formatCurrency(vendorData.yearly_totals.total_electricity_paid || 0)}
+                        </Text>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={4} align="right">
                         <Text strong className={vendorData.yearly_totals.total_balance > 0 ? 'text-red-500' : 'text-green-500'}>
                           {formatCurrency(vendorData.yearly_totals.total_balance)}
                         </Text>
                       </Table.Summary.Cell>
-                      <Table.Summary.Cell index={4} align="right">
+                      <Table.Summary.Cell index={5} align="right">
                         <Text strong className="text-blue-500">
                           {formatCurrency(vendorData.monthly_breakdown.reduce((sum, item) => sum + item.deposit, 0))}
                         </Text>
@@ -1944,10 +1980,11 @@ const VendorAnalysis = () => {
                     columns={monthlyColumns}
                     dataSource={section.monthly_breakdown}
                     pagination={false}
-                    scroll={{ x: 700 }}
+                    scroll={{ x: 900 }}
                     summary={() => {
                       const totalMonthlyRate = section.monthly_breakdown.reduce((sum, item) => sum + item.monthly_rate, 0);
                       const totalPayments = section.monthly_breakdown.reduce((sum, item) => sum + item.payment, 0);
+                      const totalElectricityPaid = section.monthly_breakdown.reduce((sum, item) => sum + (item.electricity_paid || 0), 0);
                       const totalBalance = section.monthly_breakdown.reduce((sum, item) => sum + item.balance, 0);
                       const totalDeposits = section.monthly_breakdown.reduce((sum, item) => sum + item.deposit, 0);
                       
@@ -1967,11 +2004,16 @@ const VendorAnalysis = () => {
                             </Text>
                           </Table.Summary.Cell>
                           <Table.Summary.Cell index={3} align="right">
+                            <Text strong type="success">
+                              {formatCurrency(totalElectricityPaid)}
+                            </Text>
+                          </Table.Summary.Cell>
+                          <Table.Summary.Cell index={4} align="right">
                             <Text strong className={totalBalance > 0 ? 'text-red-500' : 'text-green-500'}>
                               {formatCurrency(totalBalance)}
                             </Text>
                           </Table.Summary.Cell>
-                          <Table.Summary.Cell index={4} align="right">
+                          <Table.Summary.Cell index={5} align="right">
                             <Text strong className="text-blue-500">
                               {formatCurrency(totalDeposits)}
                             </Text>

@@ -43,7 +43,7 @@ const paymentTypes = [
 
 const rightsPaymentTypes = ["stall_rights", "space_right"];
 const annualPaymentTypes = ["certification", "stall_rights", "space_right", "dst"];
-const walkInPaymentTypes = ["special_permit", "rental_fee", "electricity"];
+const walkInPaymentTypes = ["certification", "special_permit", "rental_fee", "electricity"];
 const certificatePaymentTypes = ["certification"];
 const initialManualAmounts = {
   certification: null,
@@ -504,7 +504,7 @@ const StaffVendorOtherPayments = () => {
                     {paymentMode === "vendor"
                       ? "Certification, Stall Rights, Space Rights, and DST can be collected once per vendor per year. Payer type: Vendor."
                       : paymentMode === "walk_in"
-                        ? "Special Permit, Rental Fee, and Electricity are for customers without a vendor account. Payer type: Walk in Vendor."
+                        ? "Certification, Special Permit, Rental Fee, and Electricity are available for customers without a vendor account. Payer type: Walk in Vendor."
                         : "This tab accepts certification payments only. Payer type: Driver."
                     }
                   </Text>

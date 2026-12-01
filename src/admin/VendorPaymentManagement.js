@@ -157,6 +157,7 @@ const VendorPaymentManagement = () => {
     payment_date: dayjs().format('YYYY-MM-DD'),
     or_number: '',
     amount: null,
+    electricity_amount: 0,
   });
 
   const openMultiplePaymentForm = (vendor) => {
@@ -203,9 +204,10 @@ const VendorPaymentManagement = () => {
       !String(row.payment_date || '').trim()
       || !String(row.or_number || '').trim()
       || Number(row.amount || 0) <= 0
+      || Number(row.electricity_amount || 0) < 0
     );
     if (multiplePaymentRows.length === 0 || hasInvalid) {
-      message.error('Complete the date, OR number, and amount for every payment row.');
+      message.error('Complete the date, OR number, and rent amount for every payment row. Electricity may be zero.');
       return;
     }
 
@@ -227,6 +229,7 @@ const VendorPaymentManagement = () => {
           payment_date: row.payment_date,
           or_number: String(row.or_number).trim(),
           amount: Number(row.amount),
+          electricity_amount: Number(row.electricity_amount) || 0,
         })),
       });
 
@@ -1080,9 +1083,17 @@ const VendorPaymentManagement = () => {
         paymentTypes = selectedRentals.map(id => values[`payment_type_${id}`] || 'daily');
       }
 
+      const electricityAmounts = selectedRentals.map(id => {
+        const amount = values[`electricity_amount_${id}`];
+        return amount !== undefined && amount !== null
+          ? Math.round(parseFloat(amount) * 100) / 100
+          : 0;
+      });
+
       const paymentData = {
         rental_ids: selectedRentals,
         amounts: amounts,
+        electricity_amounts: electricityAmounts,
         payment_types: paymentTypes,
         advance_days: advanceDaysData,
         or_number: orNumber.trim(),
@@ -1591,7 +1602,15 @@ const VendorPaymentManagement = () => {
     rental => multiplePaymentRentalIds.includes(rental.rental_id)
   );
   const multiplePaymentsTotal = multiplePaymentRows.reduce(
+    (sum, row) => sum + (Number(row.amount) || 0) + (Number(row.electricity_amount) || 0),
+    0
+  );
+  const multiplePaymentsRentTotal = multiplePaymentRows.reduce(
     (sum, row) => sum + (Number(row.amount) || 0),
+    0
+  );
+  const multiplePaymentsElectricityTotal = multiplePaymentRows.reduce(
+    (sum, row) => sum + (Number(row.electricity_amount) || 0),
     0
   );
 
@@ -1731,7 +1750,7 @@ const VendorPaymentManagement = () => {
       >
         <div className="multiple-payment-content">
           <Alert
-            message="Select stalls, then enter one or more payments. Each payment amount is split evenly across the selected stalls."
+            message="Select stalls, then enter one or more payments. Rent and electricity amounts are recorded separately and split across the selected stalls."
             type="info"
             showIcon
           />
@@ -1827,7 +1846,7 @@ const VendorPaymentManagement = () => {
             dataSource={multiplePaymentRows}
             pagination={false}
             rowKey="id"
-            scroll={{ x: 700 }}
+            scroll={{ x: 860 }}
             locale={{ emptyText: 'Add a row to enter a payment.' }}
             columns={[
               {
@@ -1871,7 +1890,7 @@ const VendorPaymentManagement = () => {
                 ),
               },
               {
-                title: 'Amount',
+                title: 'Rent Amount',
                 dataIndex: 'amount',
                 key: 'amount',
                 width: 160,
@@ -1884,7 +1903,25 @@ const VendorPaymentManagement = () => {
                     style={{ width: '100%' }}
                     placeholder="0.00"
                     onChange={amount => updateMultiplePaymentRow(row.id, 'amount', amount)}
-                    aria-label={`Amount for row ${multiplePaymentRows.indexOf(row) + 1}`}
+                    aria-label={`Rent amount for row ${multiplePaymentRows.indexOf(row) + 1}`}
+                  />
+                ),
+              },
+              {
+                title: 'Electricity',
+                dataIndex: 'electricity_amount',
+                key: 'electricity_amount',
+                width: 160,
+                render: (value, row) => (
+                  <InputNumber
+                    value={value}
+                    min={0}
+                    max={99999999.99}
+                    precision={2}
+                    style={{ width: '100%' }}
+                    placeholder="0.00"
+                    onChange={amount => updateMultiplePaymentRow(row.id, 'electricity_amount', amount)}
+                    aria-label={`Electricity amount for row ${multiplePaymentRows.indexOf(row) + 1}`}
                   />
                 ),
               },
@@ -1906,6 +1943,8 @@ const VendorPaymentManagement = () => {
           />
           <div className="multiple-payment-total">
             <Text type="secondary">{multiplePaymentRows.length} payment row{multiplePaymentRows.length === 1 ? '' : 's'}</Text>
+            <Text>Rent: {fmtMoney(multiplePaymentsRentTotal)}</Text>
+            <Text>Electricity: {fmtMoney(multiplePaymentsElectricityTotal)}</Text>
             <Text strong>Total: {fmtMoney(multiplePaymentsTotal)}</Text>
           </div>
         </div>
@@ -1988,9 +2027,11 @@ const VendorPaymentManagement = () => {
                     <Text type="secondary">
                       {row.payment_date ? dayjs(row.payment_date).format('MMMM D, YYYY') : 'No payment date'}
                     </Text>
+                    <Text type="secondary">Rent: {fmtMoney(Number(row.amount) || 0)}</Text>
+                    <Text type="secondary">Electricity: {fmtMoney(Number(row.electricity_amount) || 0)}</Text>
                   </div>
                   <Text strong className="payment-confirmation-layout-row-amount">
-                    {fmtMoney(Number(row.amount) || 0)}
+                    {fmtMoney((Number(row.amount) || 0) + (Number(row.electricity_amount) || 0))}
                   </Text>
                 </div>
               ))}
@@ -2033,7 +2074,7 @@ const VendorPaymentManagement = () => {
           className="bulk-payment-form"
         >
           <Alert
-            message="Select stalls and enter payment details"
+            message="Select stalls and enter payment details. Rent and electricity are recorded separately."
             type="info"
             showIcon
             style={{ marginBottom: '16px' }}
@@ -2093,7 +2134,7 @@ const VendorPaymentManagement = () => {
                             {fmtMoney(summary.totalAmount)}
                           </div>
                           <div className="payment-card-title">
-                            <Text strong>Total Amount</Text>
+                            <Text strong>Total Rent Amount</Text>
                            
                           </div>
                         </div>
@@ -2398,8 +2439,8 @@ const VendorPaymentManagement = () => {
                 </div>
 
                 {selectedRentals.includes(rental.rental_id) && (
-                  <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end' }}>
-                    <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: '250px' }}>
                       <Text strong style={{ marginBottom: '8px', display: 'block' }}>Payment Type</Text>
                       <Radio.Group
                         key={`payment_type_${rental.rental_id}_${stallRenderKey}`}
@@ -2428,7 +2469,7 @@ const VendorPaymentManagement = () => {
                       <Form.Item
                         key={`amount_${rental.rental_id}_${stallRenderKey}`}
                         name={`amount_${rental.rental_id}`}
-                        label="Amount"
+                        label="Rent Amount"
                         style={{ marginBottom: 0 }}
                       >
                         <InputNumber
@@ -2443,6 +2484,28 @@ const VendorPaymentManagement = () => {
                           size="small"
                           onChange={(value) => handleAmountChange(rental.rental_id, value)}
                           disabled={bulkPaymentMode}
+                        />
+                      </Form.Item>
+                    </div>
+                    <div style={{ width: '150px' }}>
+                      <Form.Item
+                        key={`electricity_amount_${rental.rental_id}_${stallRenderKey}`}
+                        name={`electricity_amount_${rental.rental_id}`}
+                        label="Electricity"
+                        style={{ marginBottom: 0 }}
+                      >
+                        <InputNumber
+                          style={{ width: '100%' }}
+                          formatter={value => {
+                            const roundedValue = value ? Math.round(parseFloat(value) * 100) / 100 : 0;
+                            return `₱ ${roundedValue}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+                          }}
+                          parser={value => value.replace(/₱\s?|(,*)/g, '')}
+                          min={0}
+                          max={99999999.99}
+                          precision={2}
+                          placeholder="0.00"
+                          size="small"
                         />
                       </Form.Item>
                     </div>
@@ -3097,9 +3160,15 @@ const VendorPaymentManagement = () => {
                         <Text type="secondary">
                           {pendingPaymentData.payment_types[index]} · OR {pendingPaymentData.or_number}
                         </Text>
+                        <Text type="secondary">
+                          Rent: {fmtMoney(pendingPaymentData.amounts[index])} · Electricity: {fmtMoney(pendingPaymentData.electricity_amounts?.[index] || 0)}
+                        </Text>
                       </div>
                       <Text strong className="payment-confirmation-layout-row-amount">
-                        {fmtMoney(pendingPaymentData.amounts[index])}
+                        {fmtMoney(
+                          pendingPaymentData.amounts[index]
+                          + (pendingPaymentData.electricity_amounts?.[index] || 0)
+                        )}
                       </Text>
                     </div>
                   );
@@ -3108,9 +3177,24 @@ const VendorPaymentManagement = () => {
             </section>
 
             <div className="payment-confirmation-layout-total">
-              <Text>Total amount</Text>
+              <Text>Rent total</Text>
               <Text strong>
                 {fmtMoney(pendingPaymentData.amounts.reduce((sum, amount) => sum + amount, 0))}
+              </Text>
+            </div>
+            <div className="payment-confirmation-layout-total">
+              <Text>Electricity total</Text>
+              <Text strong>
+                {fmtMoney((pendingPaymentData.electricity_amounts || []).reduce((sum, amount) => sum + amount, 0))}
+              </Text>
+            </div>
+            <div className="payment-confirmation-layout-total">
+              <Text>Combined total</Text>
+              <Text strong>
+                {fmtMoney(
+                  pendingPaymentData.amounts.reduce((sum, amount) => sum + amount, 0)
+                  + (pendingPaymentData.electricity_amounts || []).reduce((sum, amount) => sum + amount, 0)
+                )}
               </Text>
             </div>
 

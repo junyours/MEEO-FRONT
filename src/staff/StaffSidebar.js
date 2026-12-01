@@ -61,9 +61,11 @@ const menuItems = [
       { key: "vendor-payment-calendar", icon: <CalendarOutlined />, label: "Payment Schedule" },
       { key: "vendor-payment", icon: <TeamOutlined />, label: "Payment Settlement" },
       { key: "vendor-other-payments", icon: <FileTextOutlined />, label: "Other Payments & Sales" },
+   
       { key: "payment-management", icon: <DollarOutlined />, label: "Payment Management" },
   
       { key: "slaughter-collections", icon: <MedicineBoxOutlined />, label: "Slaughter Collections" },
+         { key: "wharf-payments", icon: <ShopOutlined />, label: "Wharf Payments" },
     ],
   },
   {
