@@ -16,6 +16,7 @@ import {
 import {
   BarChartOutlined,
   CalendarOutlined,
+  InfoCircleOutlined,
   ReloadOutlined,
   SearchOutlined,
   ShopOutlined,
@@ -43,7 +44,7 @@ const months = [
 ];
 
 const formatCurrency = (value) =>
-  `₱${Number(value || 0).toLocaleString(undefined, {
+  `₱${Number(value || 0).toLocaleString("en-PH", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -164,17 +165,20 @@ const VendorMonthlyBalanceReport = () => {
           </Text>
         </div>
         <Space className="vendor-monthly-controls" size={10} wrap>
-          <DatePicker
-            picker="year"
-            value={dayjs().year(year)}
-            onChange={(date) => {
-              if (date) setYear(date.year());
-            }}
-            allowClear={false}
-            format="YYYY"
-            suffixIcon={<CalendarOutlined />}
-            aria-label="Select report year"
-          />
+          <div className="vendor-monthly-year-control">
+            <Text className="vendor-monthly-control-label">Report year</Text>
+            <DatePicker
+              picker="year"
+              value={dayjs().year(year)}
+              onChange={(date) => {
+                if (date) setYear(date.year());
+              }}
+              allowClear={false}
+              format="YYYY"
+              suffixIcon={<CalendarOutlined />}
+              aria-label="Select report year"
+            />
+          </div>
           <Button
             icon={<ReloadOutlined />}
             onClick={() => setRefreshKey((key) => key + 1)}
@@ -187,7 +191,12 @@ const VendorMonthlyBalanceReport = () => {
 
       <div className="vendor-monthly-period">
         <Tag color="blue" icon={<CalendarOutlined />}>Fiscal year {year}</Tag>
-        <Text type="secondary">Balances are grouped by payment month.</Text>
+        <div className="vendor-monthly-period-note">
+          <InfoCircleOutlined />
+          <Text type="secondary">
+            Allocated receipts reduce the balance month they were applied to. Other receipts use their payment month.
+          </Text>
+        </div>
       </div>
 
       {error && (
@@ -254,16 +263,21 @@ const VendorMonthlyBalanceReport = () => {
       <Card className="vendor-monthly-table-card">
         <div className="vendor-monthly-table-heading">
           <div>
-            <Title level={4}>Monthly breakdown</Title>
+            <Title level={4}>Monthly balance by vendor</Title>
             <Text type="secondary">
               {searchText
                 ? `${filteredVendors.length} matching ${filteredVendors.length === 1 ? "vendor" : "vendors"}`
                 : `Jan – Dec ${year}`}
             </Text>
           </div>
-          <Text className="vendor-monthly-currency-note">
-            <WalletOutlined /> Amounts in PHP
-          </Text>
+          <Space size={12} className="vendor-monthly-table-meta">
+            <Tag className="vendor-monthly-count-tag">
+              {filteredVendors.length} {filteredVendors.length === 1 ? "vendor" : "vendors"}
+            </Tag>
+            <Text className="vendor-monthly-currency-note">
+              <WalletOutlined /> Amounts in PHP
+            </Text>
+          </Space>
         </div>
         <Table
           columns={columns}
@@ -294,6 +308,29 @@ const VendorMonthlyBalanceReport = () => {
             },
           }}
           scroll={{ x: 1916 }}
+          summary={() => (
+            <Table.Summary fixed>
+              <Table.Summary.Row className="vendor-monthly-summary-row">
+                <Table.Summary.Cell index={0}>
+                  <Text strong>{searchText ? "Filtered total" : "Report total"}</Text>
+                </Table.Summary.Cell>
+                {months.map(([key], index) => {
+                  const monthTotal = filteredVendors.reduce(
+                    (total, vendor) => total + Number(vendor[key] || 0),
+                    0
+                  );
+                  return (
+                    <Table.Summary.Cell index={index + 1} align="right" key={key}>
+                      <Text strong>{formatCurrency(monthTotal)}</Text>
+                    </Table.Summary.Cell>
+                  );
+                })}
+                <Table.Summary.Cell index={13} align="right" fixed="right">
+                  <Text strong>{formatCurrency(visibleTotal)}</Text>
+                </Table.Summary.Cell>
+              </Table.Summary.Row>
+            </Table.Summary>
+          )}
           locale={{
             emptyText: searchText
               ? "No vendors match your search."

@@ -48,7 +48,7 @@ const menuItems = [
       { key: "vendor-management", icon: <UserOutlined />, label: "Vendor Management" },
       { key: "market-section-stalls", icon: <AppstoreOutlined />, label: "Market Layout Management" },
       { key: "stall-rate-changes", icon: <HistoryOutlined />, label: "Stall Rate Change History" },
-        { key: "remaining-balance", label: "Vendor Balances", icon: <BarChartOutlined /> },
+     
        
     ],
   },
@@ -86,6 +86,9 @@ const menuItems = [
     children: [
       { key: "vendor-other-payment-report", icon: <FileSearchOutlined />, label: "Vendor Payment Status" },
       { key: "walk-in-driver-payment-report", icon: <FileSearchOutlined />, label: "Walk-in & Driver Payment Report" },
+         { key: "remaining-balance", label: "Vendor Balances", icon: <BarChartOutlined /> },
+         { key: "vendor-monthly-balances", label: "Vendor Monthly Balances", icon: <BarChartOutlined /> },
+
     ],
   },
 ];

@@ -45,6 +45,7 @@ import StaffVendorOtherPayments from "./StaffVendorOtherPayments";
 import StaffVendorOtherPaymentReport from "./StaffVendorOtherPaymentReport";
 import StaffOtherPaymentReport from "./StaffOtherPaymentReport";
 import StaffWharfPayments from "./StaffWharfPayments";
+import StaffVendorMonthlyBalanceReport from "./StaffVendorMonthlyBalanceReport";
 import Footer from "../Auth/Footer";
 import "./StaffDashboard.css";
 
@@ -116,6 +117,8 @@ const screenLabels = {
   "event-stalls": "Event Stalls",
   "event-vendors": "Event Vendors",
   "event-payments": "Event Payments",
+  "vendor-monthly-balances": "Vendor Monthly Balances",
+
 };
 
 const StaffDashboard = () => {
@@ -293,6 +296,7 @@ const StaffDashboard = () => {
       case "event-vendors": return <EventVendorManagement />;
       case "event-payments": return <EventPaymentManagement />;
       case "profile": return <StaffProfile />;
+      case "vendor-monthly-balances": return <StaffVendorMonthlyBalanceReport />;
       default: return renderOverview();
     }
   };

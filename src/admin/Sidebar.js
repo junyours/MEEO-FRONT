@@ -17,8 +17,10 @@ import {
   Typography,
 
   Tooltip,
+  message,
 
 } from "antd";
+import { useNavigate } from "react-router-dom";
 
 import {
 
@@ -100,7 +102,10 @@ const { Title } = Typography;
 
 const Sidebar = ({ isCollapsed, setIsCollapsed, onMenuClick, activeView }) => {
 
+  const navigate = useNavigate();
   const [logoutModal, setLogoutModal] = useState(false);
+  const [logoutLoading, setLogoutLoading] = useState(false);
+  const [messageApi, contextHolder] = message.useMessage();
 
   const [openMenus, setOpenMenus] = useState([]);
 
@@ -132,21 +137,17 @@ const Sidebar = ({ isCollapsed, setIsCollapsed, onMenuClick, activeView }) => {
 
 
   const handleLogout = async () => {
-
+    setLogoutLoading(true);
     try {
-
       await api.post("/logout");
-
-      localStorage.removeItem("authToken");
-
-      window.location.href = "/";
-
+      ["authToken", "userRole", "userId", "collectorId"].forEach((key) => localStorage.removeItem(key));
+      setLogoutModal(false);
+      navigate("/login", { replace: true });
     } catch (error) {
-
-      console.error(error);
-
+      messageApi.error(error.response?.data?.message || "Unable to log out. Please try again.");
+    } finally {
+      setLogoutLoading(false);
     }
-
   };
 
 
@@ -258,6 +259,7 @@ const Sidebar = ({ isCollapsed, setIsCollapsed, onMenuClick, activeView }) => {
 
   return (
     <>
+      {contextHolder}
       <Sider
         className="sidebar-container"
         width={280}
@@ -389,10 +391,15 @@ const Sidebar = ({ isCollapsed, setIsCollapsed, onMenuClick, activeView }) => {
         title="Confirm Logout"
         open={logoutModal}
         onOk={handleLogout}
-        onCancel={() => setLogoutModal(false)}
+        onCancel={() => {
+          if (!logoutLoading) setLogoutModal(false);
+        }}
         okText="Yes, Logout"
         cancelText="Cancel"
         okButtonProps={{ danger: true }}
+        confirmLoading={logoutLoading}
+        closable={!logoutLoading}
+        maskClosable={!logoutLoading}
       >
         <p>Are you sure you want to logout?</p>
       </Modal>

@@ -88,6 +88,16 @@ const VendorPaymentManagement = () => {
   const [selectedVendorForMonthPayment, setSelectedVendorForMonthPayment] = useState(null);
   const [selectedMonths, setSelectedMonths] = useState([]);
   const [customPaymentAmount, setCustomPaymentAmount] = useState('');
+  const [pastYearPaymentModalVisible, setPastYearPaymentModalVisible] = useState(false);
+  const [pastYearPaymentVendor, setPastYearPaymentVendor] = useState(null);
+  const [pastYearPaymentYear, setPastYearPaymentYear] = useState(dayjs().year() - 1);
+  const [pastYearPaymentBalances, setPastYearPaymentBalances] = useState(null);
+  const [pastYearPaymentRentalIds, setPastYearPaymentRentalIds] = useState([]);
+  const [pastYearPaymentAmount, setPastYearPaymentAmount] = useState('');
+  const [pastYearPaymentOrNumber, setPastYearPaymentOrNumber] = useState('');
+  const [pastYearPaymentDate, setPastYearPaymentDate] = useState(dayjs());
+  const [pastYearBalancesLoading, setPastYearBalancesLoading] = useState(false);
+  const [pastYearPaymentSaving, setPastYearPaymentSaving] = useState(false);
   const [useDeposit, setUseDeposit] = useState(false);
   const [selectedPaymentForDeposit, setSelectedPaymentForDeposit] = useState(null);
   const [depositConsumptionModal, setDepositConsumptionModal] = useState(false);
@@ -203,11 +213,11 @@ const VendorPaymentManagement = () => {
     const hasInvalid = multiplePaymentRows.some(row =>
       !String(row.payment_date || '').trim()
       || !String(row.or_number || '').trim()
-      || Number(row.amount || 0) <= 0
+      || (Number(row.amount || 0) + Number(row.electricity_amount || 0)) < 1
       || Number(row.electricity_amount || 0) < 0
     );
     if (multiplePaymentRows.length === 0 || hasInvalid) {
-      message.error('Complete the date, OR number, and rent amount for every payment row. Electricity may be zero.');
+      message.error('Complete the date and OR number for every row, and enter at least ₱1 in rent or electricity.');
       return;
     }
 
@@ -250,6 +260,136 @@ const VendorPaymentManagement = () => {
     setSelectedVendorForMonthPayment(vendor);
     setSelectedMonths([]);
     setMonthSelectionModal(true);
+  };
+
+  const loadPastYearBalances = async (vendorId, year) => {
+    setPastYearBalancesLoading(true);
+    setPastYearPaymentBalances(null);
+    try {
+      const { data } = await api.get(`/vendor-payments/prior-year-balances/${vendorId}`, {
+        params: { year },
+      });
+      setPastYearPaymentBalances(data);
+    } catch (error) {
+      message.error(error.response?.data?.message || 'Failed to load past-year balances.');
+    } finally {
+      setPastYearBalancesLoading(false);
+    }
+  };
+
+  const openPastYearPayment = (vendor) => {
+    const defaultYear = dayjs().year() - 1;
+    setPastYearPaymentVendor(vendor);
+    setPastYearPaymentYear(defaultYear);
+    setPastYearPaymentRentalIds([]);
+    setPastYearPaymentAmount('');
+    setPastYearPaymentOrNumber('');
+    setPastYearPaymentDate(dayjs());
+    setPastYearPaymentModalVisible(true);
+    loadPastYearBalances(vendor.id, defaultYear);
+  };
+
+  const handlePastYearChange = (year) => {
+    if (!year || !pastYearPaymentVendor) return;
+    setPastYearPaymentYear(year);
+    setPastYearPaymentRentalIds([]);
+    setPastYearPaymentAmount('');
+    loadPastYearBalances(pastYearPaymentVendor.id, year);
+  };
+
+  const getPastYearRentals = () => pastYearPaymentBalances?.rentals || [];
+
+  const getSelectedPastYearRentals = () => getPastYearRentals().filter(
+    (rental) => pastYearPaymentRentalIds.includes(rental.rental_id)
+  );
+
+  const getPastYearTotalBalance = () => getSelectedPastYearRentals().reduce(
+    (total, rental) => total + Number(rental.total_balance || 0),
+    0
+  );
+
+  const getPastYearMonthlyBalances = () => {
+    const selectedRentals = getSelectedPastYearRentals();
+    const referenceMonths = selectedRentals[0]?.monthly_balances || [];
+
+    return referenceMonths.map((month, monthIndex) => selectedRentals.reduce((totals, rental) => {
+      const rentalMonth = rental.monthly_balances?.[monthIndex];
+      totals.monthly_rate += Number(rentalMonth?.monthly_rate || 0);
+      totals.payment += Number(rentalMonth?.payment || 0);
+      totals.balance += Math.max(0, Number(rentalMonth?.balance || 0));
+      return totals;
+    }, {
+      ...month,
+      monthly_rate: 0,
+      payment: 0,
+      balance: 0,
+    }));
+  };
+
+  const getPastYearAllocationPreview = () => {
+    let remainingCents = Math.round(Number(pastYearPaymentAmount || 0) * 100);
+
+    return getPastYearMonthlyBalances().map((month) => {
+      const monthBalanceCents = Math.round(Math.max(0, Number(month.balance || 0)) * 100);
+      const allocatedCents = Math.min(remainingCents, monthBalanceCents);
+      remainingCents -= allocatedCents;
+      return allocatedCents / 100;
+    });
+  };
+
+  const handleSavePastYearPayment = async () => {
+    if (!pastYearPaymentVendor || !pastYearPaymentBalances) {
+      message.error('Load the vendor balance before recording a payment.');
+      return;
+    }
+    if (getSelectedPastYearRentals().length === 0) {
+      message.error('Select at least one stall this payment should apply to.');
+      return;
+    }
+    if (!pastYearPaymentOrNumber.trim() || !pastYearPaymentDate) {
+      message.error('Enter the OR number and actual payment date.');
+      return;
+    }
+    if (pastYearPaymentYear >= pastYearPaymentDate.year()) {
+      message.error('The balance year must be earlier than the payment date year.');
+      return;
+    }
+
+    const totalBalance = getPastYearTotalBalance();
+    const amount = Number(pastYearPaymentAmount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      message.error('Enter a payment amount greater than zero.');
+      return;
+    }
+    if (totalBalance > 0 && amount > totalBalance + 0.001) {
+      message.error('The payment cannot exceed the selected stalls’ past-year balance.');
+      return;
+    }
+
+    setPastYearPaymentSaving(true);
+    try {
+      const { data } = await api.post(
+        `/vendor-payments/prior-year-payments/${pastYearPaymentVendor.id}`,
+        {
+          applied_year: pastYearPaymentYear,
+          rental_ids: pastYearPaymentRentalIds,
+          amount,
+          or_number: pastYearPaymentOrNumber.trim(),
+          payment_date: pastYearPaymentDate.format('YYYY-MM-DD'),
+        }
+      );
+
+      message.success(data.unapplied
+        ? `Payment recorded in ${data.payment_year} collections. No past-year balance was due, so it was not allocated to a balance.`
+        : `Payment recorded in ${data.payment_year} and applied across the selected stalls' ${data.applied_year} balances.`);
+      setPastYearPaymentModalVisible(false);
+      fetchVendors({ showLoading: false });
+    } catch (error) {
+      message.error(error.response?.data?.message || 'Failed to save the past-year payment.');
+    } finally {
+      setPastYearPaymentSaving(false);
+    }
   };
 
   const handleMonthSelection = (monthIndex) => {
@@ -1090,6 +1230,11 @@ const VendorPaymentManagement = () => {
           : 0;
       });
 
+      if (amounts.some((amount, index) => amount + electricityAmounts[index] < 1)) {
+        message.error('Enter at least ₱1 in rent or electricity for each selected stall.');
+        return;
+      }
+
       const paymentData = {
         rental_ids: selectedRentals,
         amounts: amounts,
@@ -1557,6 +1702,15 @@ const VendorPaymentManagement = () => {
                 type={hasAnyBalance ? "primary" : "default"}
               />
             </Tooltip>
+            <Tooltip title="Pay a past-year balance and record the collection today">
+              <Button
+                className="action-button black"
+                icon={<ClockCircleOutlined />}
+                size="small"
+                aria-label={`Pay past-year balance for ${record.name || 'vendor'}`}
+                onClick={() => openPastYearPayment(record)}
+              />
+            </Tooltip>
             <Tooltip title="View Monthly Breakdown">
               <Button
                 className="action-button black"
@@ -1831,7 +1985,7 @@ const VendorPaymentManagement = () => {
           <div className="multiple-payment-rows-header">
             <div>
               <Title level={5} style={{ margin: 0 }}>Payment rows</Title>
-              <Text type="secondary">Enter a payment date, receipt number, and amount for each payment.</Text>
+              <Text type="secondary">Enter a payment date and receipt number, then add at least ₱1 in rent or electricity for each payment.</Text>
             </div>
             <Button
               icon={<PlusOutlined />}
@@ -1897,7 +2051,7 @@ const VendorPaymentManagement = () => {
                 render: (value, row) => (
                   <InputNumber
                     value={value}
-                    min={0.01}
+                    min={0}
                     max={99999999.99}
                     precision={2}
                     style={{ width: '100%' }}
@@ -3078,6 +3232,245 @@ const VendorPaymentManagement = () => {
                 </div>
               )}
             </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        title={
+          <div className="vendor-modal-title">
+            <ClockCircleOutlined />
+            <span>Pay Past-Year Balance{pastYearPaymentVendor?.name ? ` · ${pastYearPaymentVendor.name}` : ''}</span>
+          </div>
+        }
+        open={pastYearPaymentModalVisible}
+        onCancel={() => setPastYearPaymentModalVisible(false)}
+        footer={[
+          <Button key="cancel" onClick={() => setPastYearPaymentModalVisible(false)}>
+            Cancel
+          </Button>,
+          <Button
+            key="save"
+            type="primary"
+            onClick={handleSavePastYearPayment}
+            disabled={
+              pastYearBalancesLoading
+              || !pastYearPaymentBalances
+              || getSelectedPastYearRentals().length === 0
+              || !pastYearPaymentAmount
+              || Number(pastYearPaymentAmount) <= 0
+              || (
+                getPastYearTotalBalance() > 0
+                && Number(pastYearPaymentAmount) > getPastYearTotalBalance()
+              )
+              || !pastYearPaymentOrNumber.trim()
+            }
+            loading={pastYearPaymentSaving}
+          >
+            Record Payment
+          </Button>,
+        ]}
+        width={900}
+        centered
+        closeIcon={<CloseOutlined />}
+        className="vendor-modal month-selection-modal"
+      >
+        {pastYearPaymentVendor && (
+          <div className="month-selection-content">
+            <Alert
+              message={
+                getSelectedPastYearRentals().length === 0
+                  ? 'Select one or more stalls to see their past-year balance and apply this payment.'
+                  : getPastYearTotalBalance() === 0
+                    ? `No ${pastYearPaymentYear} balance is outstanding for the selected stalls. You can still record this payment; it will count as a collection on the payment date but will not reduce a balance.`
+                    : `The payment is recorded on its actual payment date and applied across the selected stalls' past-year balances.`
+              }
+              type={getSelectedPastYearRentals().length > 0 && getPastYearTotalBalance() === 0 ? 'warning' : 'info'}
+              showIcon
+            />
+
+            <div className="multiple-payment-stall-selection">
+              <Text strong className="modal-section-heading">Stall</Text>
+              <div className="multiple-payment-stall-selection-toolbar">
+                <Checkbox
+                  checked={getPastYearRentals().length > 0
+                    && getSelectedPastYearRentals().length === getPastYearRentals().length}
+                  indeterminate={getSelectedPastYearRentals().length > 0
+                    && getSelectedPastYearRentals().length < getPastYearRentals().length}
+                  onChange={(event) => {
+                    setPastYearPaymentRentalIds(
+                      event.target.checked
+                        ? getPastYearRentals().map((rental) => rental.rental_id)
+                        : []
+                    );
+                    setPastYearPaymentAmount('');
+                  }}
+                  disabled={pastYearBalancesLoading || pastYearPaymentSaving || getPastYearRentals().length === 0}
+                >
+                  <Text strong>Select All ({getSelectedPastYearRentals().length} selected)</Text>
+                </Checkbox>
+              </div>
+              <div className="multiple-payment-stall-list">
+                {(pastYearPaymentBalances?.rentals || []).map((rental) => {
+                  const isSelected = pastYearPaymentRentalIds.includes(rental.rental_id);
+
+                  return (
+                    <div
+                      key={rental.rental_id}
+                      className={`payment-rental-option${isSelected ? ' is-selected' : ''}`}
+                    >
+                      <div className="multiple-payment-stall-option">
+                        <Checkbox
+                          checked={isSelected}
+                          onChange={(event) => {
+                            const isChecked = event.target.checked;
+                            setPastYearPaymentRentalIds((rentalIds) => (
+                              isChecked
+                                ? [...rentalIds, rental.rental_id]
+                                : rentalIds.filter((rentalId) => rentalId !== rental.rental_id)
+                            ));
+                            setPastYearPaymentAmount('');
+                          }}
+                          disabled={pastYearBalancesLoading || pastYearPaymentSaving}
+                          aria-label={`Select ${rental.section_name} stall ${rental.stall_number}`}
+                        />
+                        <div className="multiple-payment-stall-details">
+                          <Text strong>{rental.section_name} - {rental.stall_number}</Text>
+                          <div className="multiple-payment-stall-meta">
+                            <Tag color={getStatusColor(rental.status)} className="multiple-payment-stall-status">
+                              {rental.status}
+                            </Tag>
+                            <Text type="secondary">Balance: {fmtMoney(rental.total_balance)}</Text>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+                {!pastYearBalancesLoading && pastYearPaymentBalances?.rentals?.length === 0 && (
+                  <Alert
+                    message="This vendor has no stalls available."
+                    type="warning"
+                    showIcon
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="payment-meta-grid">
+              <div>
+                <Text strong className="vendor-modal-field-label">Balance Year *</Text>
+                <Select
+                  value={pastYearPaymentYear}
+                  showSearch
+                  optionFilterProp="label"
+                  options={Array.from(
+                    { length: Math.max(0, dayjs().year() - 1900) },
+                    (_, index) => {
+                      const year = dayjs().year() - index - 1;
+                      return { value: year, label: String(year) };
+                    }
+                  )}
+                  onChange={handlePastYearChange}
+                  disabled={pastYearBalancesLoading || pastYearPaymentSaving}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <Text strong className="vendor-modal-field-label">Payment Date *</Text>
+                <DatePicker
+                  value={pastYearPaymentDate}
+                  onChange={setPastYearPaymentDate}
+                  style={{ width: '100%' }}
+                  format="MMMM D, YYYY"
+                  disabledDate={(current) => current && current > dayjs().endOf('day')}
+                />
+              </div>
+              <div>
+                <Text strong className="vendor-modal-field-label">OR Number *</Text>
+                <Input
+                  value={pastYearPaymentOrNumber}
+                  onChange={(event) => setPastYearPaymentOrNumber(event.target.value)}
+                  maxLength={50}
+                  placeholder="Enter Official Receipt Number"
+                />
+              </div>
+              <div>
+                <Text strong className="vendor-modal-field-label">Payment Amount *</Text>
+                <InputNumber
+                  value={pastYearPaymentAmount === '' ? null : Number(pastYearPaymentAmount)}
+                  onChange={(value) => setPastYearPaymentAmount(value === null ? '' : String(value))}
+                  min={0.01}
+                  max={99999999.99}
+                  precision={2}
+                  prefix="₱"
+                  placeholder="Enter the amount being paid"
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+
+            <Text type="secondary" style={{ display: 'block', margin: '12px 0' }}>
+              The amount is applied automatically month-first across the selected stalls, starting with the earliest outstanding month in the selected year.
+            </Text>
+
+            {pastYearBalancesLoading && (
+              <Text type="secondary">Loading {pastYearPaymentYear} balances...</Text>
+            )}
+
+            {!pastYearBalancesLoading && pastYearPaymentBalances && (
+              <div className="month-selection-grid">
+                {getPastYearMonthlyBalances().map((monthData, monthIndex) => {
+                  const hasBalance = Number(monthData.balance) > 0;
+                  const allocatedAmount = getPastYearAllocationPreview()[monthIndex] || 0;
+
+                  return (
+                    <div
+                      key={monthData.month_index}
+                      className={`month-selection-option${allocatedAmount > 0 ? ' is-selected' : ''}${hasBalance ? ' has-balance' : ' no-balance'}`}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <Tag color={hasBalance ? 'orange' : 'default'} style={{ fontWeight: 'bold' }}>
+                          {monthData.month} {pastYearPaymentYear}
+                        </Tag>
+                      </div>
+                      <div style={{ fontSize: 12, marginBottom: 4 }}>
+                        Payments applied: <Text style={{ color: '#52c41a' }}>{fmtMoney(monthData.payment)}</Text>
+                      </div>
+                      <div style={{ fontSize: 12 }}>
+                        Balance: <Text strong style={{ color: hasBalance ? '#ff4d4f' : '#52c41a' }}>
+                          {fmtMoney(monthData.balance)}
+                        </Text>
+                      </div>
+                      {allocatedAmount > 0 && (
+                        <div style={{ fontSize: 12, marginTop: 4 }}>
+                          This payment: <Text strong style={{ color: '#1890ff' }}>{fmtMoney(allocatedAmount)}</Text>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {pastYearPaymentBalances && (
+              <div className="month-selection-summary">
+                {getSelectedPastYearRentals().length > 0 ? (
+                  <Text strong style={{ color: '#1890ff' }}>
+                    Selected stalls outstanding balance: {fmtMoney(getPastYearTotalBalance())}
+                  </Text>
+                ) : (
+                  <Text type="secondary">Select one or more stalls to view their monthly balances.</Text>
+                )}
+                <div style={{ marginTop: 4 }}>
+                  <Text type="secondary">
+                    {pastYearPaymentAmount
+                      ? `${fmtMoney(Number(pastYearPaymentAmount) || 0)} will be included in ${pastYearPaymentDate?.year()} collections.`
+                      : `Enter a payment amount to preview its allocation across ${pastYearPaymentYear}.`}
+                  </Text>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Modal>
