@@ -87,7 +87,16 @@ const VendorPaymentManagement = () => {
   const [monthSelectionModal, setMonthSelectionModal] = useState(false);
   const [selectedVendorForMonthPayment, setSelectedVendorForMonthPayment] = useState(null);
   const [selectedMonths, setSelectedMonths] = useState([]);
+  const [selectedMonthsYear, setSelectedMonthsYear] = useState(dayjs().year());
   const [customPaymentAmount, setCustomPaymentAmount] = useState('');
+  const selectedMonthsTotalBalance = selectedMonths.reduce((sum, monthIndex) => (
+    sum + (Number(selectedVendorForMonthPayment?.monthly_balances?.[monthIndex]?.balance) || 0)
+  ), 0);
+  const selectedMonthsLabel = selectedMonths
+    .map(monthIndex => selectedVendorForMonthPayment?.monthly_balances?.[monthIndex]?.month)
+    .filter(Boolean)
+    .map(month => `${month} ${selectedMonthsYear}`)
+    .join(', ');
   const [pastYearPaymentModalVisible, setPastYearPaymentModalVisible] = useState(false);
   const [pastYearPaymentVendor, setPastYearPaymentVendor] = useState(null);
   const [pastYearPaymentYear, setPastYearPaymentYear] = useState(dayjs().year() - 1);
@@ -259,6 +268,10 @@ const VendorPaymentManagement = () => {
   const handlePaySelectedMonths = (vendor) => {
     setSelectedVendorForMonthPayment(vendor);
     setSelectedMonths([]);
+    setSelectedMonthsYear(dayjs().year());
+    setPaymentDate(dayjs());
+    setOrNumber('');
+    setCustomPaymentAmount('');
     setMonthSelectionModal(true);
   };
 
@@ -394,8 +407,7 @@ const VendorPaymentManagement = () => {
 
   const handleMonthSelection = (monthIndex) => {
     const currentMonth = new Date().getMonth();
-    
-    // Prevent selection of future months
+
     if (monthIndex > currentMonth) {
       message.warning('Cannot select future months for payment');
       return;
@@ -406,19 +418,7 @@ const VendorPaymentManagement = () => {
       const newSelection = isSelecting 
         ? [...prev, monthIndex]
         : prev.filter(m => m !== monthIndex);
-      
-      // Auto-populate payment date to last day of last selected month
-      if (newSelection.length > 0) {
-        const currentYear = new Date().getFullYear();
-        const lastSelectedMonth = Math.max(...newSelection);
-        
-        // Get the last day of the selected month
-        const lastDayOfMonth = new Date(currentYear, lastSelectedMonth + 1, 0).getDate();
-        const autoPaymentDate = dayjs(`${currentYear}-${lastSelectedMonth + 1}-${lastDayOfMonth}`);
-        
-        setPaymentDate(autoPaymentDate);
-      }
-      
+
       return newSelection;
     });
   };
@@ -426,6 +426,10 @@ const VendorPaymentManagement = () => {
   const handlePaySelectedMonthsBalance = async () => {
     if (selectedMonths.length === 0) {
       message.error('Please select at least one month to pay');
+      return;
+    }
+    if (!paymentDate || !paymentDate.isValid()) {
+      message.error('Please select the date the payment was received.');
       return;
     }
 
@@ -441,25 +445,27 @@ const VendorPaymentManagement = () => {
     }
 
     // Calculate total balance for selected months
-    const totalBalance = selectedMonths.reduce((sum, monthIndex) => {
-      return sum + selectedVendorForMonthPayment.monthly_balances?.[monthIndex]?.balance || 0;
-    }, 0);
+    const paymentAmount = customPaymentAmount.trim()
+      ? Number(customPaymentAmount)
+      : selectedMonthsTotalBalance;
 
-    // Use custom amount if provided, otherwise use total balance
-    const paymentAmount = customPaymentAmount ? parseFloat(customPaymentAmount) : totalBalance;
-
-    if (paymentAmount <= 0) {
+    if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
       message.error('Please enter a valid payment amount');
+      return;
+    }
+    if (paymentAmount > selectedMonthsTotalBalance) {
+      message.error('The payment amount cannot exceed the selected months’ outstanding balance.');
       return;
     }
 
     // Prepare payment data
     const paymentData = {
+      applied_year: selectedMonthsYear,
       selected_months: selectedMonths,
       rental_ids: rentalsWithSelectedMonthBalance.map(r => r.rental_id),
       or_number: orNumber.trim(),
       payment_date: paymentDate.format('YYYY-MM-DD'),
-      custom_amount: paymentAmount, // Send custom amount to backend
+      custom_amount: customPaymentAmount.trim() ? paymentAmount : null,
     };
 
     setProcessingPayment(true);
@@ -467,7 +473,9 @@ const VendorPaymentManagement = () => {
       const response = await api.post(`/vendor-payments/selected-months/${selectedVendorForMonthPayment.id}`, paymentData);
       
       if (response.data.success) {
-        message.success('Selected months payment processed successfully');
+        message.success(
+          `Payment recorded on ${paymentDate.format('MMMM D, YYYY')} and applied to ${selectedMonthsLabel}.`
+        );
         setMonthSelectionModal(false);
         setOrNumber('');
         setPaymentDate(dayjs());
@@ -3049,7 +3057,7 @@ const VendorPaymentManagement = () => {
         title={
           <div className="vendor-modal-title">
             <CalendarTwoTone />
-            <span>Select Months to Pay - {selectedVendorForMonthPayment?.name}</span>
+            <span>Select Rent Months - {selectedVendorForMonthPayment?.name}</span>
           </div>
         }
         open={monthSelectionModal}
@@ -3065,7 +3073,7 @@ const VendorPaymentManagement = () => {
             disabled={selectedMonths.length === 0 || !orNumber.trim()}
             loading={processingPayment}
           >
-            Pay Selected Months ({selectedMonths.length})
+            Record Payment ({selectedMonths.length})
           </Button>
         ]}
         width={900}
@@ -3083,11 +3091,19 @@ const VendorPaymentManagement = () => {
           <div className="month-selection-content">
             <div className="modal-intro">
               <Text type="secondary">
-                Select the months you want to pay the balance for. You can choose multiple months.
+                Select the rent month(s) this payment should cover. The payment date records when the money was received.
               </Text>
             </div>
             
-            {/* OR Number, Payment Date, and Custom Amount */}
+            <div style={{ marginBottom: 16, padding: '10px 12px', borderRadius: 8, background: '#f0f7ff' }}>
+              <Text strong style={{ color: '#1b4f72' }}>
+                Rent balance year: {selectedMonthsYear}
+              </Text>
+              <Text type="secondary" style={{ display: 'block', marginTop: 3 }}>
+                Select the month the rent is for. The payment date stays the actual date the money was received.
+              </Text>
+            </div>
+
             <div className="payment-meta-grid">
               <div>
                 <Text strong className="vendor-modal-field-label">OR Number *</Text>
@@ -3099,7 +3115,7 @@ const VendorPaymentManagement = () => {
                 />
               </div>
               <div>
-                <Text strong className="vendor-modal-field-label">Payment Date *</Text>
+                <Text strong className="vendor-modal-field-label">Payment date (received) *</Text>
                 <DatePicker
                   value={paymentDate}
                   onChange={(date) => setPaymentDate(date)}
@@ -3108,29 +3124,42 @@ const VendorPaymentManagement = () => {
                   placeholder="Select payment date"
                   disabledDate={(current) => current && current > dayjs().endOf('day')}
                 />
+                <Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>
+                  This is the actual date the payment was received.
+                </Text>
               </div>
             </div>
             
             <div className="custom-payment-amount-field">
-              <Text strong className="vendor-modal-field-label">Custom Payment Amount (Optional)</Text>
+              <Text strong className="vendor-modal-field-label">Amount received (optional)</Text>
               <Input
-                placeholder="Enter custom amount or leave empty to pay total balance"
+                type="number"
+                min={0.01}
+                max={selectedMonthsTotalBalance || undefined}
+                step="0.01"
+                placeholder="Leave blank to pay the full selected balance"
                 value={customPaymentAmount}
                 onChange={(e) => setCustomPaymentAmount(e.target.value)}
                 prefix="₱"
                 style={{ width: '100%' }}
               />
               <Text type="secondary" style={{ fontSize: '12px', marginTop: '4px', display: 'block' }}>
-                Leave empty to pay total balance for selected months, or enter custom amount to pay specific amount
+                Leave blank to pay the full outstanding balance for the selected month(s).
+              </Text>
+              <Text type="secondary" style={{ fontSize: '12px', display: 'block' }}>
+                Partial payments apply to the earliest selected month(s) first.
               </Text>
             </div>
             
             <div className="month-selection-grid">
               {selectedVendorForMonthPayment.monthly_balances?.map((monthData, index) => {
                 const currentMonth = new Date().getMonth();
-                const isPastMonth = index < currentMonth;
-                const isCurrentMonth = index === currentMonth;
-                const isFutureMonth = index > currentMonth;
+                const currentYear = dayjs().year();
+                const isPastMonth = selectedMonthsYear < currentYear
+                  || (selectedMonthsYear === currentYear && index < currentMonth);
+                const isCurrentMonth = selectedMonthsYear === currentYear && index === currentMonth;
+                const isFutureMonth = selectedMonthsYear > currentYear
+                  || (selectedMonthsYear === currentYear && index > currentMonth);
                 const hasBalance = monthData.balance > 0;
                 const isSelected = selectedMonths.includes(index);
                 
@@ -3159,10 +3188,10 @@ const VendorPaymentManagement = () => {
                         } 
                         style={{ fontWeight: 'bold' }}
                       >
-                        {monthData.month}
-                        {isPastMonth && ' (Past)'}
-                        {isCurrentMonth && ' (Current)'}
-                        {isFutureMonth && ' (Future)'}
+                        {monthData.month} {selectedMonthsYear}
+                        {isPastMonth && ' · Past due'}
+                        {isCurrentMonth && ' · Current'}
+                        {isFutureMonth && ' · Future'}
                       </Tag>
                       <Checkbox checked={isSelected} disabled={!hasBalance} />
                     </div>
@@ -3195,35 +3224,34 @@ const VendorPaymentManagement = () => {
             
             <div className="month-selection-summary">
               <Text strong style={{ color: '#1890ff' }}>
-                📋 Selected Summary: {selectedMonths.length} month(s) selected
+                Selected rent month(s): {selectedMonths.length}
               </Text>
               {selectedMonths.length > 0 && (
                 <>
                   <div style={{ marginTop: '4px' }}>
                     <Text type="secondary">
-                      Total Balance: {fmtMoney(
-                        selectedMonths.reduce((sum, monthIndex) => {
-                          return sum + (selectedVendorForMonthPayment.monthly_balances?.[monthIndex]?.balance || 0);
-                        }, 0)
-                      )}
+                      Applying to: {selectedMonthsLabel}
+                    </Text>
+                  </div>
+                  <div style={{ marginTop: '4px' }}>
+                    <Text type="secondary">
+                      Selected outstanding balance: {fmtMoney(selectedMonthsTotalBalance)}
                     </Text>
                   </div>
                   {customPaymentAmount && (
                     <div style={{ marginTop: '4px' }}>
                       <Text type="warning">
-                        Custom Amount: {fmtMoney(parseFloat(customPaymentAmount) || 0)}
-                      </Text>
-                    </div>
-                  )}
-                  {!customPaymentAmount && (
-                    <div style={{ marginTop: '4px' }}>
-                      <Text type="success">
-                        Will Pay: Total Balance
+                        Amount received: {fmtMoney(Number(customPaymentAmount) || 0)}
                       </Text>
                     </div>
                   )}
                 </>
               )}
+              <div style={{ marginTop: '4px' }}>
+                <Text type="secondary">
+                  Payment received: {paymentDate?.format('MMMM D, YYYY') || 'Choose a date'}
+                </Text>
+              </div>
               {!orNumber.trim() && (
                 <div style={{ marginTop: '4px' }}>
                   <Text type="danger" style={{ fontSize: '12px' }}>
